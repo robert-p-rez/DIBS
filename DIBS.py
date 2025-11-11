@@ -8,28 +8,29 @@ from User import User
 from Database import Database
 from Holidays import Holidays
 from Twitch import Twitch
+from General import General
 import Token
 import asyncio
 from contextlib import suppress
 
-if not discord.opus.is_loaded():
-    discord.opus.load_opus("libopus.so")
-
-bot = commands.Bot(command_prefix='$', description='I am here to serve')
+intents = discord.Intents().default()
+intents.members = True
+bot = commands.Bot(command_prefix='$', description='I am here to serve', intents=intents)
 
 database = Database()
 soundBoard = SoundBoard(bot, database)
-user = User(bot, database, soundBoard)
+user = User(database, soundBoard)
 holidays = Holidays(bot, database)
-twitch = Twitch(bot, database, Token.TwitchApiId())
+twitch = Twitch(bot, database, Token.TwitchClientId(), Token.TwitchClientSecret())
 
-bot.add_cog(Stocks(bot))
-bot.add_cog(MagicCard(bot))
-bot.add_cog(TicTacToe(bot))
+bot.add_cog(Stocks())
+bot.add_cog(MagicCard())
+bot.add_cog(TicTacToe())
 bot.add_cog(soundBoard)
 bot.add_cog(user)
 bot.add_cog(holidays)
 bot.add_cog(twitch)
+bot.add_cog(General())
 
 
 @bot.event
@@ -47,11 +48,6 @@ async def on_ready():
                     admin = "False"
                 database.AddEntry("Users", ["ServerID", "UserID"], [guild.id, member.id], ["Admin", "Mute", "Iam"],
                                   [admin, "False", ""])
-                
-    # add startHoliday to the event loop
-    bot.loop.create_task(bot.get_cog("Holidays").startHoliday())
-    bot.loop.create_task(bot.get_cog("Twitch").checkTwitch())
-
     
 if Token.DiscordToken():
     try:
@@ -66,8 +62,7 @@ if Token.DiscordToken():
             task.cancel()
             with suppress(asyncio.CancelledError):
                 bot.loop.run_until_complete(task)
-                
-        bot.loop.run_until_complete(twitch.closeSession())
+
         bot.loop.run_until_complete(bot.logout())
         bot.loop.close()
 

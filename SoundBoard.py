@@ -1,16 +1,36 @@
-from discord.ext import commands
+from discord.ext import tasks, commands
 import discord
 import asyncio
 import os
+import queue
 
 
 class SoundBoard(commands.Cog):
     def __init__(self, bot, database):
         self.bot = bot
         self.database = database
+        self.requestQueue = queue.Queue()
+        self.sbListener.start()
 
-    @commands.command(pass_context=True)
-    async def sb(self, ctx, name: str):
+    def cog_unload(self):
+        self.sbListener.cancel()
+
+    @tasks.loop(seconds=1.0)
+    async def sbListener(self):
+        if not self.requestQueue.empty():
+            request = self.requestQueue.get()
+            try:
+                context = request[0]
+                name = request[1]
+                await self.processCommand(context, name)
+            except:
+                print("Error handling request, name = " + name)
+
+    @sbListener.before_loop
+    async def before_sbListener(self):
+        await self.bot.wait_until_ready()
+
+    async def processCommand(self, ctx, name):
         if name == "commands":
             ret = "My current command list is "
             values = self.database.GetFields("SoundBoard", ["ServerID"], [ctx.message.guild.id], ["Name", "Mute"])
@@ -26,7 +46,7 @@ class SoundBoard(commands.Cog):
             else:
                 values = self.database.GetFields("SoundBoard", ["ServerID", "Name"], [ctx.message.guild.id, name],
                                                  ["File", "Text", "Count", "Mute"])
-                if values and values[0][3] != "True":
+                if values and values[0][3] != "True" and ctx.message.author.voice:
                     if values[0][1]:
                         ret = values[0][1]
                         if values[0][2] != "-1":
@@ -48,6 +68,11 @@ class SoundBoard(commands.Cog):
 
                     except Exception as exc:
                         print(type(exc).__name__ + str(exc))
+
+    @commands.command(pass_context=True)
+    async def sb(self, ctx, name: str):
+        request = (ctx, name)
+        self.requestQueue.put(request)
 
     def addCommand(self, server, name, file, params):
         if self.database.FieldExists("SoundBoard", ["ServerID", "Name"], [server, name]):
@@ -86,8 +111,7 @@ class SoundBoard(commands.Cog):
             return False
 
     def muteCommand(self, server, name, mute):
-        if self.database.SetFields("SoundBoard", ["ServerID", "Name"], [server, name], ["Mute"], [mute]):
-            return True
-        else:
-            return False
-
+        if self.database.FieldExists("SoundBoard", ["ServerID", "Name"], [server, name]):
+            if self.database.SetFields("SoundBoard", ["ServerID", "Name"], [server, name], ["Mute"], [mute]):
+                return True
+        return False
